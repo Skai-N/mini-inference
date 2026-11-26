@@ -1,14 +1,16 @@
+from asyncio import run
+
 from engine.engine import InferenceEngine
 
-def main():
+async def main():
     inference_engine = InferenceEngine(model="Qwen/Qwen2.5-0.5B")
 
     prompt = "Hello world"
-    print(prompt)
+    print(f"Prompt: {prompt}")
 
-    result = inference_engine.generate(prompt=prompt, max_new_tokens=100)
+    result = await inference_engine.generate(prompt=prompt, max_new_tokens=50)
 
-    print(result)
+    print(f"Response: {result}\nLength: {len(result)}")
 
 if __name__ == "__main__":
-    main()
+    run(main())
