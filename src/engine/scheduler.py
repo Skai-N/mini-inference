@@ -34,14 +34,12 @@ class Scheduler:
         self.running_queue = []
 
         for request, token_id in zip(requests, generated_token_ids):
-            if len(request.generated_token_ids) < request.request.max_new_tokens:
-                request.generated_token_ids.append(token_id)
-
             if len(request.generated_token_ids) == request.request.max_new_tokens \
-            or request.generated_token_ids[-1] == EOS_TOKEN_ID:
+                or token_id == EOS_TOKEN_ID:
                 self.completed_requests.append(request)
                 continue
-            
+
+            request.generated_token_ids.append(token_id)
             self.running_queue.append(request)
 
         if self.waiting_queue and not self.running_queue:
