@@ -18,7 +18,7 @@ class InferenceEngine:
         self.incoming_request_queue = Queue()
         # initialize runner
 
-        # start daemon process run loop
+        # start daemon thread run loop
         worker = Thread(target=self._run, daemon=True)
         worker.start()
 

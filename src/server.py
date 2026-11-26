@@ -1,16 +1,17 @@
-from asyncio import run
+from fastapi import FastAPI
 
 from engine.engine import InferenceEngine
 
-async def main():
-    inference_engine = InferenceEngine(model="Qwen/Qwen2.5-0.5B")
+app = FastAPI()
 
-    prompt = "Hello world"
-    print(f"Prompt: {prompt}")
+inference_engine = InferenceEngine(model="Qwen/Qwen2.5-0.5B")
 
-    result = await inference_engine.generate(prompt=prompt, max_new_tokens=50)
+@app.get("/health")
+def health():
+    return {"status": "ok"}
 
-    print(f"Response: {result}\nLength: {len(result)}")
+@app.post("/generate")
+async def generate(prompt: str, max_new_tokens: int):
+    result = await inference_engine.generate(prompt, max_new_tokens)
 
-if __name__ == "__main__":
-    run(main())
+    return {"result": result}
