@@ -37,10 +37,11 @@ class RMSNorm(nn.Module):
         super().__init__()
 
         self.eps = config.rms_norm_eps
-        self.hidden_dim = config.hidden_size
-        self.weight = nn.Parameter(torch.ones(self.hidden_dim))
+        self.hidden_size = config.hidden_size
 
-    def forward(self, x: torch.Tensor):
+        self.weight = nn.Parameter(torch.ones(self.hidden_size))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         input_dtype = x.dtype
         x = x.float()
         inv_rms = (x.square().mean(dim=-1, keepdim=True) + self.eps).rsqrt()
@@ -48,6 +49,24 @@ class RMSNorm(nn.Module):
         x = inv_rms * x
         return self.weight* x.to(input_dtype)
 
-# swiglu
+class SwiGLU(nn.Module):
+    def __init__(self, config: Qwen2Config):
+        super().__init__()
+
+        self.hidden_size = config.hidden_size
+        self.intermediate_size = config.intermediate_size
+
+        self.gate_proj = nn.Linear(self.hidden_size, self.intermediate_size, bias=False)
+        self.up_proj = nn.Linear(self.hidden_size, self.intermediate_size, bias=False)
+        self.down_proj = nn.Linear(self.intermediate_size, self.hidden_size, bias=False)
+
+    def _silu(x: torch.Tensor) -> torch.Tensor:
+        return x * torch.sigmoid(x)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        gate_projection = SwiGLU._silu(self.gate_proj(x))
+        up_projection = self.up_proj(x)
+
+        return self.down_proj(gate_projection * up_projection)
 
 # gqa
