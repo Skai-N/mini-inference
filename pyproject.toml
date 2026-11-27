@@ -7,11 +7,31 @@ name = "mini-inference"
 version = "0.1.0"
 description = "A small single-GPU LLM inference engine for learning and experimentation"
 readme = "README.md"
-requires-python = ">=3.10"
-dependencies = ["fastapi[standard]"]
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi[standard]",
+    "huggingface-hub>=2.5.0",
+    "safetensors>=0.8.0",
+    "tokenizers>=0.23.3",
+    "torch==2.15.0",
+    "transformers>=5.20.2",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [tool.setuptools]
 package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

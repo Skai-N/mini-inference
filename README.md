@@ -37,3 +37,11 @@ The stub server runs a single generation request from the terminal and prints th
 ```bash
 python src/stub_server.py
 ```
+
+## Run correctness checks
+
+Run the validation suite from the project root with:
+
+```bash
+pytest
+```

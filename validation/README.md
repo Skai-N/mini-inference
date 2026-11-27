@@ -1,2 +1,2 @@
 # Validation
-Correctness tests against Hugging Face implementations
+Correctness checks against Hugging Face implementations.
