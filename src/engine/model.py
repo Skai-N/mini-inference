@@ -1,8 +1,10 @@
 import torch
 import torch.nn as nn
 
+from engine.config import Qwen2Config
+
 class Qwen2ForCausalLM(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config: Qwen2Config):
         super().__init__()
         self.model = Qwen2Model(config)
         self.lm_head = ...

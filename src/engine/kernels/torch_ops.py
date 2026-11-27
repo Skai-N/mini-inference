@@ -1,4 +1,7 @@
 import torch
+import torch.nn as nn
+
+from engine.config import Qwen2Config
 
 def apply_rope(x_projection: torch.Tensor, rope_theta: float) -> torch.Tensor:
     def get_angles(x_projection: torch.Tensor, rope_theta: float) -> torch.Tensor:
@@ -28,3 +31,23 @@ def apply_rope(x_projection: torch.Tensor, rope_theta: float) -> torch.Tensor:
     rotation_half = get_rotation_half(x_projection)
 
     return cos * x_projection + sin * rotation_half
+
+class RMSNorm(nn.Module):
+    def __init__(self, config: Qwen2Config):
+        super().__init__()
+
+        self.eps = config.rms_norm_eps
+        self.hidden_dim = config.hidden_size
+        self.weight = nn.Parameter(torch.ones(self.hidden_dim))
+
+    def forward(self, x: torch.Tensor):
+        input_dtype = x.dtype
+        x = x.float()
+        inv_rms = (x.square().mean(dim=-1, keepdim=True) + self.eps).rsqrt()
+
+        x = inv_rms * x
+        return self.weight* x.to(input_dtype)
+
+# swiglu
+
+# gqa
