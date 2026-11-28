@@ -5,9 +5,13 @@ from pathlib import Path
 import torch
 from huggingface_hub import snapshot_download
 from safetensors.torch import load_file
+from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from engine.config import Qwen2Config
 from engine.model import Qwen2ForCausalLM
+
+def load_tokenizer(model_id: str) -> PreTrainedTokenizerBase:
+    return AutoTokenizer.from_pretrained(model_id)
 
 def load_config(model_path: Path) -> Qwen2Config:
     with open(model_path / "config.json") as f:
@@ -45,7 +49,7 @@ def load_model(
     model_id: str,
     device: str = "cuda",
     dtype: torch.dtype = torch.float16,
-) -> Qwen2ForCausalLM:
+) -> tuple[Qwen2ForCausalLM, Qwen2Config]:
     model_path = Path(snapshot_download(
         repo_id=model_id,
         allow_patterns=[
@@ -86,4 +90,4 @@ def load_model(
     model.eval()
     model.requires_grad_(False)
 
-    return model
+    return model, config

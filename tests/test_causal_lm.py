@@ -61,7 +61,7 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
         lambda repo_id, allow_patterns: str(checkpoint_path),
     )
 
-    actual_model = loader.load_model(
+    actual_model, _ = loader.load_model(
         "local-test-checkpoint", device="cpu", dtype=dtype
     )
     reference_model = copy.deepcopy(reference_model).to(dtype=dtype).eval()

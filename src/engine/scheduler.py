@@ -1,9 +1,8 @@
 from collections import deque
 from dataclasses import dataclass, field
 
+from engine.config import Qwen2Config
 from engine.request import Request
-
-EOS_TOKEN_ID = 0
 
 @dataclass
 class SchedulerRequest:
@@ -11,7 +10,8 @@ class SchedulerRequest:
     generated_token_ids: list[int] = field(default_factory=list)
 
 class Scheduler:
-    def __init__(self):
+    def __init__(self, config: Qwen2Config):
+        self.eos_token_id = config.eos_token_id
         self.waiting_queue = deque()
         self.running_queue = []
         self.completed_requests = []
@@ -35,7 +35,7 @@ class Scheduler:
 
         for request, token_id in zip(requests, generated_token_ids):
             if len(request.generated_token_ids) == request.request.max_new_tokens \
-                or token_id == EOS_TOKEN_ID:
+                or token_id == self.eos_token_id:
                 self.completed_requests.append(request)
                 continue
 

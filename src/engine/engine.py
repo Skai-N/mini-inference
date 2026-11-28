@@ -5,16 +5,16 @@ from queue import Queue
 
 from engine.request import Request
 from engine.scheduler import Scheduler
+from engine.loader import load_model, load_tokenizer
 
-from random import randint
+import torch
 
 class InferenceEngine:
-    def __init__(self, model: str):
-        self.model = model
+    def __init__(self, model_id: str):
+        self.model, self.config = load_model(model_id, "cpu")
+        self.tokenizer = load_tokenizer(model_id)
 
-        # load model
-        # initialize scheduler
-        self.scheduler = Scheduler()
+        self.scheduler = Scheduler(self.config)
         self.incoming_request_queue = Queue()
         # initialize runner
 
@@ -26,11 +26,14 @@ class InferenceEngine:
         result = Future()
 
         # add new request to queue
-        prompt_token_ids = mock_tokenizer(prompt)
+        prompt_token_ids = self.tokenizer.encode(prompt)
         self.incoming_request_queue.put(Request(prompt_token_ids, max_new_tokens, result))
 
         # async wait for request to complete
         return await wrap_future(result)
+
+    def _mock_runner(self, token_ids: list[int]) -> torch.Tensor:
+        return self.model(torch.tensor(token_ids, dtype=torch.int).unsqueeze(0), logits_to_keep=1)
 
     def _run(self):
         # continuously loop and perform scheduled work
@@ -50,7 +53,7 @@ class InferenceEngine:
                 tokens = request.request.prompt_token_ids + request.generated_token_ids
 
                 # execute runner
-                logits = mock_runner(tokens)
+                logits = self._mock_runner(tokens)
 
                 # execute sampler
                 new_token_id = mock_sampler(logits)
@@ -62,18 +65,9 @@ class InferenceEngine:
             completed_requests = self.scheduler.get_completed_requests()
             if completed_requests:
                 for request in completed_requests:
-                    generated_text = mock_decoder(request.generated_token_ids)
+                    generated_tokens = self.tokenizer.decode(request.generated_token_ids, skip_special_tokens=True)
+                    generated_text = "".join(generated_tokens)
                     request.request.result.set_result(generated_text)
 
-
-def mock_tokenizer(prompt: str) -> list[int]:
-    return [ord(char) for char in prompt]
-
-def mock_decoder(token_ids: list[int]) -> str:
-    return "".join([chr(token_id) for token_id in token_ids])
-
-def mock_runner(token_ids: list[int]) -> list[float]:
-    return [ord("a") + i for i in range(26)] + [0]
-
-def mock_sampler(logits: list[float]) -> int:
-    return logits[randint(0, len(logits) - 1)]
+def mock_sampler(logits: torch.Tensor) -> int:
+    return torch.argmax(logits, dim=-1)[0]

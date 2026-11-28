@@ -4,7 +4,7 @@ from engine.engine import InferenceEngine
 
 app = FastAPI()
 
-inference_engine = InferenceEngine(model="Qwen/Qwen2.5-0.5B")
+inference_engine = InferenceEngine(model_id="Qwen/Qwen2.5-0.5B")
 
 @app.get("/health")
 def health():
