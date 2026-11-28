@@ -1,0 +1,88 @@
+import pytest
+import torch
+from transformers.models.qwen2.configuration_qwen2 import Qwen2Config as HfQwen2Config
+from transformers.models.qwen2.modeling_qwen2 import Qwen2DecoderLayer as HfQwen2DecoderLayer
+from transformers.models.qwen2.modeling_qwen2 import Qwen2RotaryEmbedding
+
+from engine.config import Qwen2Config
+from engine.model import Qwen2DecoderLayer
+
+
+HIDDEN_SIZE = 32
+INTERMEDIATE_SIZE = 64
+NUM_QUERY_HEADS = 4
+NUM_KEY_VALUE_HEADS = 2
+ROPE_THETA = 1_000_000.0
+RMS_NORM_EPS = 1e-6
+
+
+@pytest.mark.parametrize("seed", [0, 42, 1234])
+@pytest.mark.parametrize("batch_size,seq_len", [(1, 1), (2, 7), (3, 16)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_decoder_layer_matches_qwen2(
+    batch_size: int,
+    seq_len: int,
+    seed: int,
+    dtype: torch.dtype,
+) -> None:
+    generator = torch.Generator(device="cpu").manual_seed(seed)
+    x = torch.randn(
+        batch_size, seq_len, HIDDEN_SIZE, generator=generator, dtype=torch.float32
+    ).to(dtype)
+
+    config = Qwen2Config(
+        hidden_size=HIDDEN_SIZE,
+        intermediate_size=INTERMEDIATE_SIZE,
+        num_attention_heads=NUM_QUERY_HEADS,
+        num_key_value_heads=NUM_KEY_VALUE_HEADS,
+        rope_theta=ROPE_THETA,
+        rms_norm_eps=RMS_NORM_EPS,
+    )
+    actual_layer = Qwen2DecoderLayer(config).to(dtype=dtype)
+
+    hf_config = HfQwen2Config(
+        hidden_size=HIDDEN_SIZE,
+        intermediate_size=INTERMEDIATE_SIZE,
+        num_attention_heads=NUM_QUERY_HEADS,
+        num_key_value_heads=NUM_KEY_VALUE_HEADS,
+        rms_norm_eps=RMS_NORM_EPS,
+        max_position_embeddings=seq_len,
+        rope_parameters={"rope_type": "default", "rope_theta": ROPE_THETA},
+        _attn_implementation="eager",
+    )
+    reference_layer = HfQwen2DecoderLayer(hf_config, layer_idx=0).to(dtype=dtype)
+    rotary_embedding = Qwen2RotaryEmbedding(hf_config)
+
+    with torch.no_grad():
+        for name in ("q_proj", "k_proj", "v_proj", "o_proj"):
+            actual_projection = getattr(actual_layer.self_attn, name)
+            reference_projection = getattr(reference_layer.self_attn, name)
+            reference_projection.weight.copy_(actual_projection.weight)
+            if actual_projection.bias is not None:
+                reference_projection.bias.copy_(actual_projection.bias)
+
+        for name in ("gate_proj", "up_proj", "down_proj"):
+            getattr(reference_layer.mlp, name).weight.copy_(
+                getattr(actual_layer.mlp, name).weight
+            )
+
+        for name in ("input_layernorm", "post_attention_layernorm"):
+            getattr(reference_layer, name).weight.copy_(
+                getattr(actual_layer, name).weight
+            )
+
+    position_ids = torch.arange(seq_len).expand(batch_size, -1)
+    position_embeddings = rotary_embedding(x, position_ids)
+    causal_mask = torch.full((seq_len, seq_len), float("-inf"), dtype=dtype)
+    causal_mask = causal_mask.triu(diagonal=1)[None, None, :, :]
+
+    actual = actual_layer(x)
+    expected = reference_layer(
+        x,
+        attention_mask=causal_mask,
+        position_ids=position_ids,
+        position_embeddings=position_embeddings,
+    )
+
+    tolerance = 1e-5 if dtype == torch.float32 else 1e-3
+    torch.testing.assert_close(actual, expected, rtol=tolerance, atol=tolerance)
