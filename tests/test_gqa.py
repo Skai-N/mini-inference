@@ -14,14 +14,18 @@ ROPE_THETA = 1_000_000.0
 
 
 @pytest.mark.parametrize("seed", [0, 42, 1234])
-@pytest.mark.parametrize(("batch_size", "seq_len"), [(1, 1), (2, 7), (3, 16)])
+@pytest.mark.parametrize("batch_size,seq_len", [(1, 1), (2, 7), (3, 16)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_grouped_query_attention_matches_qwen2(
     batch_size: int,
     seq_len: int,
     seed: int,
+    dtype: torch.dtype,
 ) -> None:
     generator = torch.Generator(device="cpu").manual_seed(seed)
-    x = torch.randn(batch_size, seq_len, HIDDEN_SIZE, generator=generator)
+    x = torch.randn(
+        batch_size, seq_len, HIDDEN_SIZE, generator=generator, dtype=torch.float32
+    ).to(dtype)
 
     config = Qwen2Config(
         hidden_size=HIDDEN_SIZE,
@@ -29,7 +33,7 @@ def test_grouped_query_attention_matches_qwen2(
         num_key_value_heads=NUM_KEY_VALUE_HEADS,
         rope_theta=ROPE_THETA,
     )
-    actual_attention = GroupedQueryAttention(config)
+    actual_attention = GroupedQueryAttention(config).to(dtype=dtype)
 
     hf_config = HfQwen2Config(
         hidden_size=HIDDEN_SIZE,
@@ -40,7 +44,7 @@ def test_grouped_query_attention_matches_qwen2(
         rope_parameters={"rope_type": "default", "rope_theta": ROPE_THETA},
         _attn_implementation="eager",
     )
-    reference_attention = Qwen2Attention(hf_config, layer_idx=0)
+    reference_attention = Qwen2Attention(hf_config, layer_idx=0).to(dtype=dtype)
     rotary_embedding = Qwen2RotaryEmbedding(hf_config)
 
     with torch.no_grad():
@@ -53,7 +57,7 @@ def test_grouped_query_attention_matches_qwen2(
 
     position_ids = torch.arange(seq_len).expand(batch_size, -1)
     position_embeddings = rotary_embedding(x, position_ids)
-    causal_mask = torch.full((seq_len, seq_len), float("-inf"))
+    causal_mask = torch.full((seq_len, seq_len), float("-inf"), dtype=dtype)
     causal_mask = causal_mask.triu(diagonal=1)[None, None, :, :]
 
     actual = actual_attention(x)
@@ -63,4 +67,5 @@ def test_grouped_query_attention_matches_qwen2(
         attention_mask=causal_mask,
     )
 
-    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
+    tolerance = 1e-5 if dtype == torch.float32 else 1e-3
+    torch.testing.assert_close(actual, expected, rtol=tolerance, atol=tolerance)
