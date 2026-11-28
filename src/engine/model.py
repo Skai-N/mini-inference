@@ -8,20 +8,36 @@ class Qwen2ForCausalLM(nn.Module):
     def __init__(self, config: Qwen2Config):
         super().__init__()
         self.model = Qwen2Model(config)
-        self.lm_head = ...
+        self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
 
-    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
-        return self.model.foward(input_ids)
+        if config.tie_word_embeddings:
+            self.lm_head.weight = self.model.embed_tokens.weight
+
+    def forward(self, input_ids: torch.Tensor, logits_to_keep: int = 0) -> torch.Tensor:
+        hidden_states = self.model(input_ids)
+
+        hidden_states = hidden_states[:, -logits_to_keep:, :]
+
+        return self.lm_head(hidden_states)
 
 class Qwen2Model(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config: Qwen2Config):
         super().__init__()
 
+        self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size)
+        self.layers = nn.ModuleList([Qwen2DecoderLayer(config) for _ in range(config.num_hidden_layers)])
+        self.norm = RMSNorm(config)
+        
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
-        return input_ids
+        hidden_states = self.embed_tokens(input_ids)
+
+        for layer in self.layers:
+            hidden_states = layer(hidden_states)
+
+        return self.norm(hidden_states)
 
 class Qwen2DecoderLayer(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config: Qwen2Config):
         super().__init__()
 
         self.self_attn = GroupedQueryAttention(config)
