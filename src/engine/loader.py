@@ -17,6 +17,10 @@ def load_config(model_path: Path) -> Qwen2Config:
     with open(model_path / "config.json") as f:
         config_dict = json.load(f)
 
+    with open(model_path / "tokenizer_config.json") as f:
+        tokenizer_config_dict = json.load(f)
+        config_dict.update({"pad_token_id": tokenizer_config_dict["pad_token"]})
+
     valid_fields = {field.name for field in fields(Qwen2Config)}
 
     return Qwen2Config(**{

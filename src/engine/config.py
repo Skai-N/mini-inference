@@ -8,6 +8,7 @@ class Qwen2Config:
     attention_dropout: float = 0.0
     bos_token_id: int = 151643
     eos_token_id: int = 151643
+    pad_token_id: int = 151643
     hidden_act: str = "silu"
     hidden_size: int = 896
     initializer_range: float = 0.02
