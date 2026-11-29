@@ -42,5 +42,5 @@ class Scheduler:
             request.generated_token_ids.append(token_id)
             self.running_queue.append(request)
 
-        if self.waiting_queue and not self.running_queue:
+        while self.waiting_queue and len(self.running_queue) < 2:
             self.running_queue.append(self.waiting_queue.popleft())
