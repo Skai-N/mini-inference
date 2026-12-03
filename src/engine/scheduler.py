@@ -15,6 +15,7 @@ class Scheduler:
         self.waiting_queue = deque()
         self.running_queue = []
         self.completed_requests = []
+        self.max_batch_size = 2
 
     def add_request(self, request: Request) -> None:
         self.waiting_queue.append(SchedulerRequest(request))
@@ -42,5 +43,5 @@ class Scheduler:
             request.generated_token_ids.append(token_id)
             self.running_queue.append(request)
 
-        while self.waiting_queue and len(self.running_queue) < 2:
+        while self.waiting_queue and len(self.running_queue) < self.max_batch_size:
             self.running_queue.append(self.waiting_queue.popleft())
