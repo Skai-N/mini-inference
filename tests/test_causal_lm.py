@@ -52,18 +52,15 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
     dtype: torch.dtype,
     logits_to_keep: int,
     qwen2_checkpoint,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     checkpoint_path, reference_model = qwen2_checkpoint
-    monkeypatch.setattr(
-        loader,
-        "snapshot_download",
-        lambda repo_id, allow_patterns: str(checkpoint_path),
-    )
 
-    actual_model, _ = loader.load_model(
-        "local-test-checkpoint", device="cpu", dtype=dtype
+    model_loader = loader.ModelLoader(
+        "local-test-checkpoint", model_path=checkpoint_path, device="cpu"
     )
+    model_loader.config = model_loader.load_config()
+    model_loader.config.torch_dtype = dtype
+    actual_model = model_loader.load_model()
     reference_model = copy.deepcopy(reference_model).to(dtype=dtype).eval()
 
     generator = torch.Generator(device="cpu").manual_seed(seed)

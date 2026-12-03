@@ -7,13 +7,13 @@ from engine.request import Request
 from engine.runner import ModelRunner
 from engine.sampler import Top1Sampler
 from engine.scheduler import Scheduler
-from engine.loader import load_model, load_tokenizer
+from engine.loader import ModelLoader
 
 class InferenceEngine:
     def __init__(self, model_id: str):
         self.device = "cuda"
-        self.model, self.config = load_model(model_id, device=self.device)
-        self.tokenizer = load_tokenizer(model_id)
+        self.loader = ModelLoader(model_id, device=self.device)
+        self.config, self.model, self.tokenizer = self.loader.load()
 
         self.scheduler = Scheduler(self.config)
         self.incoming_request_queue = Queue()

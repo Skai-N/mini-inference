@@ -10,88 +10,99 @@ from transformers import AutoTokenizer, PreTrainedTokenizerBase
 from engine.config import Qwen2Config
 from engine.model import Qwen2ForCausalLM
 
-def load_tokenizer(model_id: str) -> PreTrainedTokenizerBase:
-    return AutoTokenizer.from_pretrained(model_id)
+class ModelLoader:
+    def __init__(self, model_id: str, model_path: str = None, device: str = "cuda"):
+        self.model_id = model_id
+        self.device = device
+        self.model_path = model_path if model_path else Path(snapshot_download(
+                    repo_id=self.model_id,
+                    allow_patterns=[
+                        "config.json",
+                        "model*.safetensors",
+                        "model.safetensors.index.json",
+                    ],
+                ))
 
-def load_config(model_path: Path) -> Qwen2Config:
-    with open(model_path / "config.json") as f:
-        config_dict = json.load(f)
+        self.config = None
+        self.model = None
+        self.tokenizer = None
 
-    with open(model_path / "tokenizer_config.json") as f:
-        tokenizer_config_dict = json.load(f)
-        config_dict.update({"pad_token_id": tokenizer_config_dict["pad_token"]})
+    def load_config(self) -> Qwen2Config:
+        with open(self.model_path / "config.json") as f:
+            config_dict = json.load(f)
 
-    valid_fields = {field.name for field in fields(Qwen2Config)}
+        valid_fields = {field.name for field in fields(Qwen2Config)}
 
-    return Qwen2Config(**{
-        key: value
-        for key, value in config_dict.items()
-        if key in valid_fields
-    })
+        return Qwen2Config(**{
+            key: value
+            for key, value in config_dict.items()
+            if key in valid_fields
+        })
 
-def load_weights(model_path: Path) -> dict[str, torch.Tensor]:
-    index_path = model_path / "model.safetensors.index.json"
+    def load_weights(self) -> dict[str, torch.Tensor]:
+        index_path = self.model_path / "model.safetensors.index.json"
 
-    if index_path.exists():
-        with open(index_path) as f:
-            index = json.load(f)
+        if index_path.exists():
+            with open(index_path) as f:
+                index = json.load(f)
 
-        filenames = sorted(set(index["weight_map"].values()))
-    else:
-        filenames = ["model.safetensors"]
+            filenames = sorted(set(index["weight_map"].values()))
+        else:
+            filenames = ["model.safetensors"]
 
-    state_dict = {}
+        state_dict = {}
 
-    for filename in filenames:
-        state_dict.update(
-            load_file(str(model_path / filename), device="cpu")
-        )
+        for filename in filenames:
+            state_dict.update(
+                load_file(str(self.model_path / filename), device="cpu")
+            )
 
-    return state_dict
+        return state_dict
 
-def load_model(
-    model_id: str,
-    device: str = "cuda",
-    dtype: torch.dtype = torch.float16,
-) -> tuple[Qwen2ForCausalLM, Qwen2Config]:
-    model_path = Path(snapshot_download(
-        repo_id=model_id,
-        allow_patterns=[
-            "config.json",
-            "model*.safetensors",
-            "model.safetensors.index.json",
-        ],
-    ))
+    def load_model(self) -> Qwen2ForCausalLM:
+        with torch.device("meta"):
+            model = Qwen2ForCausalLM(self.config)
 
-    config = load_config(model_path)
+        state_dict = self.load_weights()
 
-    with torch.device("meta"):
-        model = Qwen2ForCausalLM(config)
+        if self.config.tie_word_embeddings:
+            embedding_key = "model.embed_tokens.weight"
+            lm_head_key = "lm_head.weight"
 
-    state_dict = load_weights(model_path)
+            if embedding_key in state_dict:
+                state_dict.setdefault(lm_head_key, state_dict[embedding_key])
+            elif lm_head_key in state_dict:
+                state_dict[embedding_key] = state_dict[lm_head_key]
 
-    if config.tie_word_embeddings:
-        embedding_key = "model.embed_tokens.weight"
-        lm_head_key = "lm_head.weight"
+        model.load_state_dict(state_dict, strict=True, assign=True)
 
-        if embedding_key in state_dict:
-            state_dict.setdefault(lm_head_key, state_dict[embedding_key])
-        elif lm_head_key in state_dict:
-            state_dict[embedding_key] = state_dict[lm_head_key]
+        del state_dict
 
-    model.load_state_dict(state_dict, strict=True, assign=True)
+        if self.config.tie_word_embeddings:
+            model.lm_head.weight = model.model.embed_tokens.weight
 
-    del state_dict
+        dtype = getattr(torch, self.config.torch_dtype)
+        model = model.to(device=self.device, dtype=dtype)
 
-    if config.tie_word_embeddings:
-        model.lm_head.weight = model.model.embed_tokens.weight
+        if self.config.tie_word_embeddings:
+            model.lm_head.weight = model.model.embed_tokens.weight
 
-    model = model.to(device=device, dtype=dtype)
+        model.eval()
+        model.requires_grad_(False)
 
-    if config.tie_word_embeddings:
-        model.lm_head.weight = model.model.embed_tokens.weight
+        return model
 
-    model.eval()
-    model.requires_grad_(False)
+    def load_tokenizer(self) -> PreTrainedTokenizerBase:
+        return AutoTokenizer.from_pretrained(self.model_id)
 
-    return model, config
+    def load(self) -> tuple[Qwen2Config, Qwen2ForCausalLM, PreTrainedTokenizerBase]:
+        if not self.config:
+            self.config = self.load_config()
+
+        if not self.model:
+            self.model = self.load_model()
+
+        if not self.tokenizer:
+            self.tokenizer = self.load_tokenizer()
+
+        return self.config, self.model, self.tokenizer
