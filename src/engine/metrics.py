@@ -24,11 +24,11 @@ class RequestMetrics:
         return (timestamps[-1] - timestamps[0]) / (len(timestamps) - 1)
 
     @property
-    def inter_token_latencies(self) -> list[float] | None:
+    def inter_token_latencies(self) -> list[float]:
         timestamps = self.token_timestamps
 
         if len(timestamps) < 2:
-            return None
+            return []
 
         latencies = [timestamps[i] - timestamps[i - 1] for i in range(1, len(timestamps))]
         
