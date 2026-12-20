@@ -35,13 +35,13 @@ class Scheduler:
         self.running_queue = []
 
         for request, token_id in zip(requests, generated_token_ids):
+            request.generated_token_ids.append(token_id)
+
             if len(request.generated_token_ids) == request.request.max_new_tokens \
                 or token_id == self.eos_token_id:
                 self.completed_requests.append(request)
-                continue
-
-            request.generated_token_ids.append(token_id)
-            self.running_queue.append(request)
+            else:
+                self.running_queue.append(request)
 
         while self.waiting_queue and len(self.running_queue) < self.max_batch_size:
             self.running_queue.append(self.waiting_queue.popleft())
