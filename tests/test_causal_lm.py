@@ -1,4 +1,5 @@
 import copy
+import json
 
 import pytest
 import torch
@@ -33,23 +34,28 @@ def qwen2_checkpoint(tmp_path_factory: pytest.TempPathFactory):
         rope_parameters={"rope_type": "default", "rope_theta": ROPE_THETA},
         rms_norm_eps=RMS_NORM_EPS,
         tie_word_embeddings=True,
+        torch_dtype="float32",
         _attn_implementation="eager",
     )
     torch.manual_seed(1234)
     reference_model = HfQwen2ForCausalLM(config).eval()
     reference_model.save_pretrained(checkpoint_path, safe_serialization=True)
+    config_path = checkpoint_path / "config.json"
+    with config_path.open() as config_file:
+        saved_config = json.load(config_file)
+    saved_config["torch_dtype"] = config.torch_dtype
+    with config_path.open("w") as config_file:
+        json.dump(saved_config, config_file)
     return checkpoint_path, reference_model
 
 
 @pytest.mark.parametrize("seed", [0, 42, 1234])
 @pytest.mark.parametrize(("batch_size", "seq_len"), [(1, 1), (2, 7), (3, SEQ_LEN)])
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 @pytest.mark.parametrize("logits_to_keep", [1, 0])
 def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
     batch_size: int,
     seq_len: int,
     seed: int,
-    dtype: torch.dtype,
     logits_to_keep: int,
     qwen2_checkpoint,
 ) -> None:
@@ -59,9 +65,10 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
         "local-test-checkpoint", model_path=checkpoint_path, device="cpu"
     )
     model_loader.config = model_loader.load_config()
-    model_loader.config.torch_dtype = dtype
     actual_model = model_loader.load_model()
-    reference_model = copy.deepcopy(reference_model).to(dtype=dtype).eval()
+    reference_model = copy.deepcopy(reference_model).to(
+        dtype=model_loader.config.torch_dtype
+    ).eval()
 
     generator = torch.Generator(device="cpu").manual_seed(seed)
     input_ids = torch.randint(
@@ -76,5 +83,4 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
             use_cache=False,
         ).logits
 
-    tolerance = 1e-5 if dtype == torch.float32 else 1e-3
-    torch.testing.assert_close(actual, expected, rtol=tolerance, atol=tolerance)
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-5)

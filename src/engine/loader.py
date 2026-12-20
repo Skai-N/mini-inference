@@ -33,11 +33,16 @@ class ModelLoader:
 
         valid_fields = {field.name for field in fields(Qwen2Config)}
 
-        return Qwen2Config(**{
+        config = Qwen2Config(**{
             key: value
             for key, value in config_dict.items()
             if key in valid_fields
         })
+
+        if isinstance(config.torch_dtype, str):
+            config.torch_dtype = getattr(torch, config.torch_dtype)
+
+        return config
 
     def load_weights(self) -> dict[str, torch.Tensor]:
         index_path = self.model_path / "model.safetensors.index.json"
@@ -81,8 +86,7 @@ class ModelLoader:
         if self.config.tie_word_embeddings:
             model.lm_head.weight = model.model.embed_tokens.weight
 
-        dtype = getattr(torch, self.config.torch_dtype)
-        model = model.to(device=self.device, dtype=dtype)
+        model = model.to(device=self.device, dtype=self.config.torch_dtype)
 
         if self.config.tie_word_embeddings:
             model.lm_head.weight = model.model.embed_tokens.weight
