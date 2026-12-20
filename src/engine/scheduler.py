@@ -10,11 +10,14 @@ class SchedulerRequest:
     generated_token_ids: list[int] = field(default_factory=list)
 
 class Scheduler:
-    def __init__(self, config: Qwen2Config):
+    def __init__(self, config: Qwen2Config, enable_eos_termination: bool = True):
         self.eos_token_id = config.eos_token_id
+        self.enable_eos_termination = enable_eos_termination
+
         self.waiting_queue = deque()
         self.running_queue = []
         self.completed_requests = []
+        
         self.max_batch_size = 2
 
     def add_request(self, request: Request) -> None:
@@ -38,7 +41,7 @@ class Scheduler:
             request.generated_token_ids.append(token_id)
 
             if len(request.generated_token_ids) == request.request.max_new_tokens \
-                or token_id == self.eos_token_id:
+                or (self.enable_eos_termination and token_id == self.eos_token_id):
                 self.completed_requests.append(request)
             else:
                 self.running_queue.append(request)

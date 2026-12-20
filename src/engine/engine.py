@@ -12,14 +12,20 @@ from engine.scheduler import Scheduler
 from engine.loader import ModelLoader
 
 class InferenceEngine:
-    def __init__(self, model_id: str, enable_benchmarks: bool = False):
-        self.enable_benchmarks = enable_benchmarks
-
-        self.device = "cuda"
+    def __init__(
+            self,
+            model_id: str,
+            device: str = "cuda",
+            enable_eos_termination: bool = True,
+            enable_metrics: bool = False):
+        self.device = device
+        self.enable_metrics = enable_metrics
+        self.enable_eos_termination = enable_eos_termination
+        
         self.loader = ModelLoader(model_id, device=self.device)
         self.config, self.model, self.tokenizer = self.loader.load()
 
-        self.scheduler = Scheduler(self.config)
+        self.scheduler = Scheduler(self.config, self.enable_eos_termination)
         self.incoming_request_queue = Queue()
 
         self.sampler = Top1Sampler()
@@ -33,7 +39,7 @@ class InferenceEngine:
         result = Future()
 
         metrics = None
-        if self.enable_benchmarks:
+        if self.enable_metrics:
             metrics = RequestMetrics(perf_counter())
 
         # add new request to queue
@@ -59,7 +65,7 @@ class InferenceEngine:
             generated_token_ids = []
 
             if requests:
-                if self.enable_benchmarks:
+                if self.enable_metrics:
                     start_time = perf_counter()
                     for scheduled_request in requests:
                         if scheduled_request.request.metrics.start_time == -1.0:
@@ -68,7 +74,7 @@ class InferenceEngine:
                 logits = self.runner.run(requests)
                 generated_token_ids = self.sampler.sample(logits)
 
-                if self.enable_benchmarks:
+                if self.enable_metrics:
                     token_time = perf_counter()
                     for scheduled_request in requests:
                         scheduled_request.request.metrics.token_timestamps.append(token_time)
@@ -81,7 +87,7 @@ class InferenceEngine:
                 generated_tokens = self.tokenizer.decode(request.generated_token_ids, skip_special_tokens=True)
                 generated_text = "".join(generated_tokens)
                 
-                if self.enable_benchmarks:
+                if self.enable_metrics:
                     request.request.metrics.complete_time = perf_counter()
 
                 output = RequestOutput(

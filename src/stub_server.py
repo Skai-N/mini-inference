@@ -3,7 +3,10 @@ from asyncio import run
 from engine.engine import InferenceEngine
 
 async def main():
-    inference_engine = InferenceEngine(model_id="Qwen/Qwen2.5-0.5B", enable_benchmarks=True)
+    inference_engine = InferenceEngine(
+        model_id="Qwen/Qwen2.5-0.5B",
+        enable_eos_termination=True,
+        enable_metrics=True)
 
     prompt = "Hello world"
 
