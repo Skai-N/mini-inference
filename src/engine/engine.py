@@ -32,9 +32,9 @@ class InferenceEngine:
     async def generate(self, prompt: str, max_new_tokens: int) -> RequestOutput:
         result = Future()
 
-        metrics = RequestMetrics()
+        metrics = None
         if self.enable_benchmarks:
-            metrics.submit_time = perf_counter()
+            metrics = RequestMetrics(perf_counter())
 
         # add new request to queue
         prompt_token_ids = self.tokenizer.encode(prompt)

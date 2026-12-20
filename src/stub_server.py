@@ -12,7 +12,9 @@ async def main():
     print(f"Prompt: {result.prompt}")
     print(f"Response: {result.generated_text}")
     print(f"Length: {result.num_new_tokens}")
-    print(f"Latency: {result.metrics.complete_time - result.metrics.submit_time}s")
+
+    if result.metrics:
+        print(f"Latency: {result.metrics.complete_time - result.metrics.submit_time}s")
 
 if __name__ == "__main__":
     run(main())
