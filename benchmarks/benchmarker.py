@@ -100,7 +100,7 @@ class Benchmarker:
         ]
         benchmark_end = perf_counter()
 
-        num_generated_tokens = sum(result.num_new_tokens for result in results)
+        num_generated_tokens = sum(result.num_generated_tokens for result in results)
 
         self.generated_throughput = num_generated_tokens / (benchmark_end - benchmark_start)
 

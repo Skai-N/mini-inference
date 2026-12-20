@@ -14,7 +14,7 @@ async def main():
 
     print(f"Prompt: {result.prompt}")
     print(f"Response: {result.generated_text}")
-    print(f"Length: {result.num_new_tokens}")
+    print(f"Length: {result.num_generated_tokens}")
 
     if result.metrics:
         print(f"Latency: {result.metrics.complete_time - result.metrics.submit_time}s")

@@ -6,7 +6,7 @@ from engine.metrics import RequestMetrics
 class RequestOutput:
     prompt: str
     generated_text: str
-    num_new_tokens: int
+    num_generated_tokens: int
     metrics: RequestMetrics | None
 
 @dataclass
