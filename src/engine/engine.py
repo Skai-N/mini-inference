@@ -68,7 +68,7 @@ class InferenceEngine:
                 if self.enable_metrics:
                     start_time = perf_counter()
                     for scheduled_request in requests:
-                        if scheduled_request.request.metrics.start_time == -1.0:
+                        if scheduled_request.request.metrics.start_time is None:
                             scheduled_request.request.metrics.start_time = start_time
 
                 logits = self.runner.run(requests)
