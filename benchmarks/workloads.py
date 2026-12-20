@@ -1,5 +1,10 @@
 import json
+from enum import IntEnum
 from pathlib import Path
+
+class WorkloadType(IntEnum):
+    SHORT = 0
+    LONG = 1
 
 _DATASETS_DIR = Path(__file__).parent / "datasets"
 
@@ -13,8 +18,9 @@ def _load_prompts(dataset_name: str, size: int | None = None) -> list[str]:
 
     return [entry["prompt"] for entry in entries]
 
-def load_short_prompts(size: int | None = None) -> list[str]:
-    return _load_prompts("short_prompts.json", size)
-
-def load_long_prompts(size: int | None = None) -> list[str]:
-    return _load_prompts("long_prompts.json", size)
+def load_prompts(workload_type: WorkloadType, workload_size: int) -> list[str]:
+    if workload_type == WorkloadType.SHORT:
+        return _load_prompts("short_prompts.json", workload_size)
+    
+    if workload_type == WorkloadType.LONG:
+        return _load_prompts("long_prompts.json", workload_size)
