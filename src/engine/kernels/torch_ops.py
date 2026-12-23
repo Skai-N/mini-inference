@@ -3,32 +3,31 @@ import torch.nn as nn
 
 from engine.config import Qwen2Config
 
-def apply_rope(x: torch.Tensor, rope_theta: float) -> torch.Tensor:
-    def get_angles(x: torch.Tensor, rope_theta: float) -> torch.Tensor:
-        *_, seq_len, d_head = x.shape
+def get_position_embeddings(
+    positions: torch.Tensor,
+    inv_frequencies: torch.Tensor,
+    dtype: torch.dtype,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    angles = positions[..., None] * inv_frequencies[None, :]
+    angles = torch.cat([angles, angles], dim=-1)
 
-        positions = torch.arange(seq_len, dtype=torch.float, device=x.device).float()
-        frequencies = 1.0 / (rope_theta ** (torch.arange(0, d_head, 2, dtype=torch.float, device=x.device) / d_head))
+    cos = angles.cos().to(dtype)
+    sin = angles.sin().to(dtype)
 
-        angles = positions[:, None] * frequencies[None, :]
+    return (cos, sin)
 
-        angles = torch.cat([angles, angles], dim=-1)
+def apply_rope(x: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+    *_, d_head = x.shape
+    x_lower = x[..., :d_head // 2]
+    x_upper = x[..., d_head // 2:]
 
-        return angles
+    rotation_half = torch.cat([-x_upper, x_lower], dim=-1)
 
-    def get_rotation_half(x: torch.Tensor) -> torch.Tensor:
-        *_, d_head = x.shape
-        x_lower = x[..., :d_head // 2]
-        x_upper = x[..., d_head // 2:]
+    cos, sin = position_embeddings
 
-        return torch.cat([-x_upper, x_lower], dim=-1)
-
-    angles = get_angles(x, rope_theta)
-
-    cos = angles.cos().to(x.dtype)
-    sin = angles.sin().to(x.dtype)
-
-    rotation_half = get_rotation_half(x)
+    # unsqueeze attention head dim
+    cos = cos.unsqueeze(1)
+    sin = sin.unsqueeze(1)
 
     return cos * x + sin * rotation_half
 
@@ -47,7 +46,7 @@ class RMSNorm(nn.Module):
         inv_rms = (x.square().mean(dim=-1, keepdim=True) + self.eps).rsqrt()
 
         x = inv_rms * x
-        return self.weight* x.to(input_dtype)
+        return self.weight * x.to(input_dtype)
 
 class SwiGLU(nn.Module):
     def __init__(self, config: Qwen2Config):
@@ -74,8 +73,6 @@ class GroupedQueryAttention(nn.Module):
     def __init__(self, config: Qwen2Config):
         super().__init__()
 
-        self.rope_theta = config.rope_theta
-
         self.num_query_heads = config.num_attention_heads
         self.num_key_value_heads = config.num_key_value_heads
         
@@ -90,7 +87,7 @@ class GroupedQueryAttention(nn.Module):
         self.v_proj = nn.Linear(self.hidden_dim, self.num_key_value_heads * self.head_dim)
         self.o_proj = nn.Linear(self.num_query_heads * self.head_dim, self.hidden_dim, bias=False)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
         batch, seq_len, _ = x.shape
 
         queries = self.q_proj(x)
@@ -101,8 +98,8 @@ class GroupedQueryAttention(nn.Module):
         keys = keys.reshape((batch, seq_len, self.num_key_value_heads, self.head_dim)).transpose(1, 2)
         values = values.reshape((batch, seq_len, self.num_key_value_heads, self.head_dim)).transpose(1, 2)
 
-        queries = apply_rope(queries, self.rope_theta)
-        keys = apply_rope(keys, self.rope_theta)
+        queries = apply_rope(queries, position_embeddings)
+        keys = apply_rope(keys, position_embeddings)
 
         queries = queries.reshape((batch, self.num_key_value_heads, self.num_key_value_groups, seq_len, self.head_dim))
         keys = keys.unsqueeze(2)

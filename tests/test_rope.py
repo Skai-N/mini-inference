@@ -6,7 +6,7 @@ from transformers.models.qwen2.modeling_qwen2 import (
     apply_rotary_pos_emb,
 )
 
-from engine.kernels.torch_ops import apply_rope
+from engine.kernels.torch_ops import apply_rope, get_position_embeddings
 
 
 ROPE_THETA = 1_000_000.0  # Qwen2.5 default RoPE base
@@ -38,15 +38,18 @@ def test_apply_rope_matches_qwen2(
 ) -> None:
     generator = torch.Generator(device="cpu").manual_seed(seed)
     x = torch.randn(
-        batch_size, seq_len, HEAD_DIM, dtype=torch.float32, generator=generator
+        batch_size, 2, seq_len, HEAD_DIM, dtype=torch.float32, generator=generator
     )
     position_ids = torch.arange(seq_len).expand(batch_size, -1)
 
     cos, sin = qwen2_rope(x, position_ids)
-    qwen2_result, _ = apply_rotary_pos_emb(
-        x.unsqueeze(1), x.unsqueeze(1), cos, sin, unsqueeze_dim=1
+    expected, _ = apply_rotary_pos_emb(
+        x, x, cos, sin, unsqueeze_dim=1
     )
-    expected = qwen2_result.squeeze(1)
 
-    actual = apply_rope(x, ROPE_THETA)
+    inv_frequencies = 1.0 / (
+        ROPE_THETA ** (torch.arange(0, HEAD_DIM, 2, dtype=torch.float32) / HEAD_DIM)
+    )
+    position_embeddings = get_position_embeddings(position_ids, inv_frequencies, x.dtype)
+    actual = apply_rope(x, position_embeddings)
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)

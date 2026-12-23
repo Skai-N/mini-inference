@@ -5,6 +5,7 @@ from transformers.models.qwen2.modeling_qwen2 import Qwen2DecoderLayer as HfQwen
 from transformers.models.qwen2.modeling_qwen2 import Qwen2RotaryEmbedding
 
 from engine.config import Qwen2Config
+from engine.kernels.torch_ops import get_position_embeddings
 from engine.model import Qwen2DecoderLayer
 
 
@@ -72,16 +73,22 @@ def test_decoder_layer_matches_qwen2(
             )
 
     position_ids = torch.arange(seq_len).expand(batch_size, -1)
-    position_embeddings = rotary_embedding(x, position_ids)
+    reference_position_embeddings = rotary_embedding(x, position_ids)
+    inv_frequencies = 1.0 / (
+        ROPE_THETA
+        ** (torch.arange(0, HIDDEN_SIZE // NUM_QUERY_HEADS, 2, dtype=torch.float32)
+            / (HIDDEN_SIZE // NUM_QUERY_HEADS))
+    )
+    position_embeddings = get_position_embeddings(position_ids, inv_frequencies, dtype)
     causal_mask = torch.full((seq_len, seq_len), float("-inf"), dtype=dtype)
     causal_mask = causal_mask.triu(diagonal=1)[None, None, :, :]
 
-    actual = actual_layer(x)
+    actual = actual_layer(x, position_embeddings)
     expected = reference_layer(
         x,
         attention_mask=causal_mask,
         position_ids=position_ids,
-        position_embeddings=position_embeddings,
+        position_embeddings=reference_position_embeddings,
     )
 
     tolerance = 1e-5 if dtype == torch.float32 else 1e-3

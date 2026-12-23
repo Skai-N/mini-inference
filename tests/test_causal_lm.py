@@ -74,9 +74,10 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
     input_ids = torch.randint(
         VOCAB_SIZE, (batch_size, seq_len), generator=generator
     )
+    positions = torch.arange(seq_len).expand(batch_size, -1)
 
     with torch.inference_mode():
-        actual = actual_model(input_ids, logits_to_keep=logits_to_keep)
+        actual = actual_model(input_ids, positions, logits_to_keep=logits_to_keep)
         expected = reference_model(
             input_ids,
             logits_to_keep=logits_to_keep,

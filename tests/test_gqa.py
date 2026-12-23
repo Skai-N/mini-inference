@@ -4,7 +4,7 @@ from transformers.models.qwen2.configuration_qwen2 import Qwen2Config as HfQwen2
 from transformers.models.qwen2.modeling_qwen2 import Qwen2Attention, Qwen2RotaryEmbedding
 
 from engine.config import Qwen2Config
-from engine.kernels.torch_ops import GroupedQueryAttention
+from engine.kernels.torch_ops import GroupedQueryAttention, get_position_embeddings
 
 
 HIDDEN_SIZE = 32
@@ -60,7 +60,7 @@ def test_grouped_query_attention_matches_qwen2(
     causal_mask = torch.full((seq_len, seq_len), float("-inf"), dtype=dtype)
     causal_mask = causal_mask.triu(diagonal=1)[None, None, :, :]
 
-    actual = actual_attention(x)
+    actual = actual_attention(x, position_embeddings)
     expected, _ = reference_attention(
         x,
         position_embeddings=position_embeddings,
