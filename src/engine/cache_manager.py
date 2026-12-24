@@ -7,7 +7,9 @@ from engine.config import Qwen2Config
 @dataclass
 class CacheMetadata:
     slot_idxs: list[int]
-    tokens_to_cache: list[tuple[int, int]]
+    start_token_idxs_to_cache: list[int]
+    num_tokens_to_cache: list[int]
+    max_seq_len: int
     device: str = "cuda"
 
     advanced_slot_idxs: torch.Tensor = field(init=False)
@@ -16,9 +18,6 @@ class CacheMetadata:
     source_batch_idxs: torch.Tensor = field(init=False)
     source_token_idxs: torch.Tensor = field(init=False)
 
-    seq_lens: torch.Tensor = field(init=False)
-    max_seq_len: int = field(init=False)
-
     def __post_init__(self):
         advanced_slot_idxs = []
         advanced_token_idxs = []
@@ -26,37 +25,33 @@ class CacheMetadata:
         source_batch_idxs = []
         source_token_idxs = []
 
-        seq_lens = []
+        for i, slot_idx in enumerate(self.slot_idxs):
+            token_idx = self.start_token_idxs_to_cache[i]
+            num_tokens = self.num_tokens_to_cache[i]
 
-        for i, (token_idx, num_tokens) in enumerate(self.tokens_to_cache):
-            slot_idx = self.slot_idxs[i]
             advanced_slot_idxs.extend([slot_idx] * num_tokens)
             advanced_token_idxs.extend(range(token_idx, token_idx + num_tokens))
 
             source_batch_idxs.extend([i] * num_tokens)
             source_token_idxs.extend(range(num_tokens))
 
-            seq_lens.append(token_idx + num_tokens)
-
         self.advanced_slot_idxs = torch.tensor(advanced_slot_idxs, dtype=torch.long, device=self.device)
         self.advanced_token_idxs = torch.tensor(advanced_token_idxs, dtype=torch.long, device=self.device)
         self.source_batch_idxs = torch.tensor(source_batch_idxs, dtype=torch.long, device=self.device)
         self.source_token_idxs = torch.tensor(source_token_idxs, dtype=torch.long, device=self.device)
 
-        self.seq_lens = torch.tensor(seq_lens, dtype=torch.long, device=self.device)
-        self.max_seq_len = max(self.seq_lens, default=0)
         return
 
 class CacheManager:
     def __init__(
         self, 
         config: Qwen2Config, 
-        max_batch_size: int, 
+        num_slots: int, 
         max_cached_tokens: int, 
         device: str = "cuda"
     ):
         self.config = config
-        self.max_batch_size = max_batch_size
+        self.num_slots = num_slots
         self.device = device
 
         self.max_cached_tokens = max_cached_tokens
@@ -64,7 +59,7 @@ class CacheManager:
 
         cache_shape = (
             self.config.num_hidden_layers,
-            self.max_batch_size,
+            self.num_slots,
             self.config.num_key_value_heads,
             self.max_cached_tokens,
             head_dim)
@@ -79,13 +74,16 @@ class CacheManager:
             dtype=self.config.torch_dtype,
             device=self.device)
 
-        self.free_slots = deque([slot_idx for slot_idx in range(self.max_batch_size)])
+        self.free_slots = deque([slot_idx for slot_idx in range(self.num_slots)])
 
-    def can_allocate(self, size: int) -> bool:
-        return len(self.free_slots) > 0 and size <= self.max_cached_tokens
+    def allocate_viable(self, size: int) -> bool:
+        return 0 < size <= self.max_cached_tokens
 
-    def allocate(self, size: int) -> int | None:
-        if not self.can_allocate(size):
+    def can_allocate(self) -> bool:
+        return len(self.free_slots) > 0
+
+    def allocate(self) -> int | None:
+        if not self.can_allocate():
             return None
 
         return self.free_slots.popleft()
@@ -96,10 +94,10 @@ class CacheManager:
 
     def cache(
         self,
+        new_keys: torch.Tensor,
+        new_values: torch.Tensor,
         layer_idx: int,
         metadata: CacheMetadata,
-        new_keys: torch.Tensor,
-        new_values: torch.Tensor
     ) -> None:
         advanced_slot_idxs = metadata.advanced_slot_idxs
         advanced_token_idxs = metadata.advanced_token_idxs
@@ -118,3 +116,14 @@ class CacheManager:
             self.key_cache[layer_idx, metadata.slot_idxs, :, :metadata.max_seq_len, :],
             self.value_cache[layer_idx, metadata.slot_idxs, :, :metadata.max_seq_len, :]
         )
+
+    def update(
+        self,
+        new_keys: torch.Tensor,
+        new_values: torch.Tensor,
+        layer_idx: int,
+        metadata: CacheMetadata,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        self.cache(new_keys, new_values, layer_idx, metadata)
+
+        return self.get_cache(layer_idx, metadata)

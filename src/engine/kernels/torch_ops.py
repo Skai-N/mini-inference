@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 
+from engine.cache_manager import CacheMetadata
 from engine.config import Qwen2Config
 
 def get_position_embeddings(
@@ -70,8 +71,10 @@ class SwiGLU(nn.Module):
         return self.down_proj(gate_projection * up_projection)
 
 class GroupedQueryAttention(nn.Module):
-    def __init__(self, config: Qwen2Config):
+    def __init__(self, config: Qwen2Config, layer_idx):
         super().__init__()
+
+        self.layer_idx = layer_idx
 
         self.num_query_heads = config.num_attention_heads
         self.num_key_value_heads = config.num_key_value_heads
@@ -87,7 +90,15 @@ class GroupedQueryAttention(nn.Module):
         self.v_proj = nn.Linear(self.hidden_dim, self.num_key_value_heads * self.head_dim)
         self.o_proj = nn.Linear(self.num_query_heads * self.head_dim, self.hidden_dim, bias=False)
 
-    def forward(self, x: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        self.cache_manager = None
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        position_embeddings: tuple[torch.Tensor, torch.Tensor],
+        attention_mask: torch.Tensor,
+        cache_metadata: CacheMetadata
+    ) -> torch.Tensor:
         batch, seq_len, _ = x.shape
 
         queries = self.q_proj(x)
@@ -101,14 +112,17 @@ class GroupedQueryAttention(nn.Module):
         queries = apply_rope(queries, position_embeddings)
         keys = apply_rope(keys, position_embeddings)
 
+        if self.cache_manager:
+            keys, values = self.cache_manager.update(keys, values, self.layer_idx, cache_metadata)
+
         queries = queries.reshape((batch, self.num_key_value_heads, self.num_key_value_groups, seq_len, self.head_dim))
         keys = keys.unsqueeze(2)
         values = values.unsqueeze(2)
         
         scores = queries @ keys.transpose(-2, -1) * self.attn_scale
+        scores.masked_fill_(attention_mask, float("-inf"))
         
-        mask = scores.new_full((seq_len, seq_len), float("-inf")).triu(diagonal=1)
-        weights = torch.softmax(scores + mask, dim=-1, dtype=torch.float).to(scores.dtype)
+        weights = torch.softmax(scores, dim=-1, dtype=torch.float).to(scores.dtype)
 
         output = weights @ values
         output = output.reshape((batch, self.num_query_heads, seq_len, self.head_dim)).transpose(1, 2)

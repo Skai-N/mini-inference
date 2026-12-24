@@ -1,5 +1,6 @@
 import copy
 import json
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -7,6 +8,8 @@ from transformers.models.qwen2.configuration_qwen2 import Qwen2Config as HfQwen2
 from transformers.models.qwen2.modeling_qwen2 import Qwen2ForCausalLM as HfQwen2ForCausalLM
 
 from engine import loader
+from engine.cache_manager import CacheMetadata
+from engine.runner import ModelRunner
 
 
 VOCAB_SIZE = 41
@@ -75,9 +78,24 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
         VOCAB_SIZE, (batch_size, seq_len), generator=generator
     )
     positions = torch.arange(seq_len).expand(batch_size, -1)
+    runner = SimpleNamespace(device="cpu")
+    attention_mask = ModelRunner._get_attention_mask(runner, positions, seq_len)
+    cache_metadata = CacheMetadata(
+        list(range(batch_size)),
+        [0] * batch_size,
+        [seq_len] * batch_size,
+        seq_len,
+        "cpu",
+    )
 
     with torch.inference_mode():
-        actual = actual_model(input_ids, positions, logits_to_keep=logits_to_keep)
+        actual = actual_model(
+            input_ids,
+            positions,
+            attention_mask,
+            cache_metadata,
+            logits_to_keep=logits_to_keep,
+        )
         expected = reference_model(
             input_ids,
             logits_to_keep=logits_to_keep,

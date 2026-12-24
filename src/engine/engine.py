@@ -4,6 +4,7 @@ from threading import Thread
 from queue import Queue
 from time import perf_counter
 
+from engine.cache_manager import CacheManager
 from engine.metrics import RequestMetrics
 from engine.request import Request, RequestOutput
 from engine.runner import ModelRunner
@@ -25,11 +26,16 @@ class InferenceEngine:
         self.loader = ModelLoader(model_id, device=self.device)
         self.config, self.model, self.tokenizer = self.loader.load()
 
-        self.scheduler = Scheduler(self.config, self.enable_eos_termination)
+        max_batch_size = 2
+        max_cached_tokens = 200
+
+        self.cache_manager = CacheManager(self.config, max_batch_size, max_cached_tokens, self.device)
+
+        self.scheduler = Scheduler(self.config, max_batch_size, self.cache_manager, self.enable_eos_termination)
         self.incoming_request_queue = Queue()
 
         self.sampler = Top1Sampler()
-        self.runner = ModelRunner(self.model, self.config, self.device)
+        self.runner = ModelRunner(self.model, self.config, self.cache_manager, self.device)
 
         # start daemon thread run loop
         worker = Thread(target=self._run, daemon=True)

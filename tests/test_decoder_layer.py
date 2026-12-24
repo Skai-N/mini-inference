@@ -1,12 +1,16 @@
+from types import SimpleNamespace
+
 import pytest
 import torch
 from transformers.models.qwen2.configuration_qwen2 import Qwen2Config as HfQwen2Config
 from transformers.models.qwen2.modeling_qwen2 import Qwen2DecoderLayer as HfQwen2DecoderLayer
 from transformers.models.qwen2.modeling_qwen2 import Qwen2RotaryEmbedding
 
+from engine.cache_manager import CacheMetadata
 from engine.config import Qwen2Config
 from engine.kernels.torch_ops import get_position_embeddings
 from engine.model import Qwen2DecoderLayer
+from engine.runner import ModelRunner
 
 
 HIDDEN_SIZE = 32
@@ -39,7 +43,7 @@ def test_decoder_layer_matches_qwen2(
         rope_theta=ROPE_THETA,
         rms_norm_eps=RMS_NORM_EPS,
     )
-    actual_layer = Qwen2DecoderLayer(config).to(dtype=dtype)
+    actual_layer = Qwen2DecoderLayer(config, layer_idx=0).to(dtype=dtype)
 
     hf_config = HfQwen2Config(
         hidden_size=HIDDEN_SIZE,
@@ -80,13 +84,23 @@ def test_decoder_layer_matches_qwen2(
             / (HIDDEN_SIZE // NUM_QUERY_HEADS))
     )
     position_embeddings = get_position_embeddings(position_ids, inv_frequencies, dtype)
-    causal_mask = torch.full((seq_len, seq_len), float("-inf"), dtype=dtype)
-    causal_mask = causal_mask.triu(diagonal=1)[None, None, :, :]
+    runner = SimpleNamespace(device="cpu")
+    causal_mask = ModelRunner._get_attention_mask(runner, position_ids, seq_len)
+    reference_causal_mask = torch.zeros((seq_len, seq_len), dtype=dtype).masked_fill(
+        causal_mask[0, 0, 0], float("-inf")
+    )[None, None, :, :]
+    cache_metadata = CacheMetadata(
+        list(range(batch_size)),
+        [0] * batch_size,
+        [seq_len] * batch_size,
+        seq_len,
+        "cpu",
+    )
 
-    actual = actual_layer(x, position_embeddings)
+    actual = actual_layer(x, position_embeddings, causal_mask, cache_metadata)
     expected = reference_layer(
         x,
-        attention_mask=causal_mask,
+        attention_mask=reference_causal_mask,
         position_ids=position_ids,
         position_embeddings=reference_position_embeddings,
     )
