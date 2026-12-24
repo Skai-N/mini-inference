@@ -1,6 +1,5 @@
 import copy
 import json
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -78,8 +77,7 @@ def test_qwen2_for_causal_lm_loaded_from_checkpoint_matches_huggingface(
         VOCAB_SIZE, (batch_size, seq_len), generator=generator
     )
     positions = torch.arange(seq_len).expand(batch_size, -1)
-    runner = SimpleNamespace(device="cpu")
-    attention_mask = ModelRunner._get_attention_mask(runner, positions, seq_len)
+    attention_mask = ModelRunner.get_attention_mask(positions, seq_len, device="cpu")
     cache_metadata = CacheMetadata(
         list(range(batch_size)),
         [0] * batch_size,

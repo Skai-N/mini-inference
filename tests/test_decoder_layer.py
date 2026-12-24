@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 import torch
 from transformers.models.qwen2.configuration_qwen2 import Qwen2Config as HfQwen2Config
@@ -84,8 +82,7 @@ def test_decoder_layer_matches_qwen2(
             / (HIDDEN_SIZE // NUM_QUERY_HEADS))
     )
     position_embeddings = get_position_embeddings(position_ids, inv_frequencies, dtype)
-    runner = SimpleNamespace(device="cpu")
-    causal_mask = ModelRunner._get_attention_mask(runner, position_ids, seq_len)
+    causal_mask = ModelRunner.get_attention_mask(position_ids, seq_len, device="cpu")
     reference_causal_mask = torch.zeros((seq_len, seq_len), dtype=dtype).masked_fill(
         causal_mask[0, 0, 0], float("-inf")
     )[None, None, :, :]

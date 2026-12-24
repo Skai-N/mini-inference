@@ -1,6 +1,5 @@
 import pytest
 import torch
-from types import SimpleNamespace
 from transformers.models.qwen2.configuration_qwen2 import Qwen2Config as HfQwen2Config
 from transformers.models.qwen2.modeling_qwen2 import Qwen2Attention, Qwen2RotaryEmbedding
 
@@ -60,8 +59,7 @@ def test_grouped_query_attention_matches_qwen2(
 
     position_ids = torch.arange(seq_len).expand(batch_size, -1)
     position_embeddings = rotary_embedding(x, position_ids)
-    runner = SimpleNamespace(device="cpu")
-    causal_mask = ModelRunner._get_attention_mask(runner, position_ids, seq_len)
+    causal_mask = ModelRunner.get_attention_mask(position_ids, seq_len, device="cpu")
     reference_causal_mask = torch.zeros((seq_len, seq_len), dtype=dtype).masked_fill(
         causal_mask[0, 0, 0], float("-inf")
     )[None, None, :, :]

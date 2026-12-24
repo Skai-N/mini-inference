@@ -14,13 +14,15 @@ class ModelRunner:
 
         self.pad_token_id = config.eos_token_id
 
-    def _get_attention_mask(self, query_positions: torch.Tensor, max_seq_len: int) -> torch.Tensor:
-        key_positions = torch.arange(max_seq_len, dtype=torch.float, device=self.device)
+    @staticmethod
+    def get_attention_mask(query_positions: torch.Tensor, max_seq_len: int, device: str = "cuda") -> torch.Tensor:
+        key_positions = torch.arange(max_seq_len, dtype=torch.float, device=device)
         
         attention_mask = key_positions[None, None, :] > query_positions[:, :, None]
         return attention_mask[:, None, None, :, :] # unsqueeze attention head and query group dimensions
 
-    def _get_batch_token_info(self, requests: list[SchedulerRequest]) \
+    @staticmethod
+    def get_batch_token_info(requests: list[SchedulerRequest]) \
     -> tuple[list[list[int]], list[int], list[int], int, int]:
         batch_token_ids = []
         token_idxs = []
@@ -29,7 +31,7 @@ class ModelRunner:
         max_seq_len = 0
         
         for request in requests:
-            token_ids = self._get_token_ids(request)
+            token_ids = ModelRunner.get_token_ids(request)
             token_idx = request.num_cached_tokens
             num_tokens = len(token_ids)
 
@@ -42,7 +44,14 @@ class ModelRunner:
 
         return batch_token_ids, token_idxs, num_tokens_to_compute, max_tokens_to_compute, max_seq_len
 
-    def _get_cache_metadata(self, requests: list[SchedulerRequest], token_idxs_to_cache: list[int], num_tokens_to_cache: list[int], max_seq_len: int) -> CacheMetadata:
+    @staticmethod
+    def get_cache_metadata(
+        requests: list[SchedulerRequest],
+        token_idxs_to_cache: list[int],
+        num_tokens_to_cache: list[int],
+        max_seq_len: int,
+        device: str = "cuda"
+    ) -> CacheMetadata:
         slot_idxs = [request.cache_slot_idx for request in requests]
 
         return CacheMetadata(
@@ -50,17 +59,24 @@ class ModelRunner:
             token_idxs_to_cache,
             num_tokens_to_cache,
             max_seq_len,
-            self.device
+            device
         )
 
-    def _get_positions(self, token_idxs_to_compute: list[int], num_tokens_to_compute: list[int], max_tokens_to_compute: int) -> torch.Tensor:
+    @staticmethod
+    def get_positions(
+        token_idxs_to_compute: list[int],
+        num_tokens_to_compute: list[int],
+        max_tokens_to_compute: int,
+        device: str = "cuda"
+    ) -> torch.Tensor:
         positions = [list(range(token_idx, token_idx + num_tokens)) 
                      + [0] * (max_tokens_to_compute - num_tokens)
                      for (token_idx, num_tokens) in zip(token_idxs_to_compute, num_tokens_to_compute)]
 
-        return torch.tensor(positions, dtype=torch.float, device=self.device)
+        return torch.tensor(positions, dtype=torch.float, device=device)
 
-    def _get_token_ids(self, request: SchedulerRequest) -> list[int]:
+    @staticmethod
+    def get_token_ids(request: SchedulerRequest) -> list[int]:
         prompt_token_ids = request.request.prompt_token_ids
         generated_token_ids = request.generated_token_ids
 
@@ -71,10 +87,15 @@ class ModelRunner:
 
         return token_ids
 
-    def _pad_batch(self, batch_token_ids: list[list[int]], max_tokens_to_compute: list[int]) -> torch.Tensor:
+    @staticmethod
+    def pad_batch(
+        batch_token_ids: list[list[int]],
+        max_tokens_to_compute: list[int],
+        device: str = "cuda"
+    ) -> torch.Tensor:
         batch = [token_ids + [0] * (max_tokens_to_compute - len(token_ids)) for token_ids in batch_token_ids]
 
-        return torch.tensor(batch, dtype=torch.int, device=self.device)
+        return torch.tensor(batch, dtype=torch.int, device=device)
 
     @torch.inference_mode()
     def run(self, requests: list[SchedulerRequest]) -> torch.Tensor:
@@ -82,13 +103,13 @@ class ModelRunner:
          token_idxs,
          num_tokens_to_compute,
          max_tokens_to_compute,
-         max_seq_len) = self._get_batch_token_info(requests)
+         max_seq_len) = ModelRunner.get_batch_token_info(requests)
 
-        batch = self._pad_batch(batch_token_ids, max_tokens_to_compute)
+        batch = ModelRunner.pad_batch(batch_token_ids, max_tokens_to_compute)
 
-        positions = self._get_positions(token_idxs, num_tokens_to_compute, max_tokens_to_compute)
-        attention_mask = self._get_attention_mask(positions, max_seq_len)
-        cache_metadata = self._get_cache_metadata(requests, token_idxs, num_tokens_to_compute, max_seq_len)
+        positions = ModelRunner.get_positions(token_idxs, num_tokens_to_compute, max_tokens_to_compute)
+        attention_mask = ModelRunner.get_attention_mask(positions, max_seq_len)
+        cache_metadata = ModelRunner.get_cache_metadata(requests, token_idxs, num_tokens_to_compute, max_seq_len)
 
         all_logits = self.model(batch, positions, attention_mask, cache_metadata)
 
