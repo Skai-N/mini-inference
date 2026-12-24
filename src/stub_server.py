@@ -5,6 +5,7 @@ from engine.engine import InferenceEngine
 async def main():
     inference_engine = InferenceEngine(
         model_id="Qwen/Qwen2.5-0.5B",
+        enable_kv_cache=True,
         enable_eos_termination=True,
         enable_metrics=True)
 

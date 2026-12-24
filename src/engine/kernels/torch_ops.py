@@ -97,7 +97,7 @@ class GroupedQueryAttention(nn.Module):
         x: torch.Tensor,
         position_embeddings: tuple[torch.Tensor, torch.Tensor],
         attention_mask: torch.Tensor,
-        cache_metadata: CacheMetadata
+        cache_metadata: CacheMetadata | None = None
     ) -> torch.Tensor:
         batch, seq_len, _ = x.shape
 
@@ -112,7 +112,7 @@ class GroupedQueryAttention(nn.Module):
         queries = apply_rope(queries, position_embeddings)
         keys = apply_rope(keys, position_embeddings)
 
-        if self.cache_manager:
+        if self.cache_manager is not None:
             keys, values = self.cache_manager.update(keys, values, self.layer_idx, cache_metadata)
 
         queries = queries.reshape((batch, self.num_key_value_heads, self.num_key_value_groups, seq_len, self.head_dim))

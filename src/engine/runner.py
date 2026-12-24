@@ -6,11 +6,19 @@ from engine.config import Qwen2Config
 from engine.scheduler import SchedulerRequest
 
 class ModelRunner:
-    def __init__(self, model: nn.Module, config: Qwen2Config, cache_manager: CacheManager, device: str = "cuda"):
+    def __init__(
+        self,
+        model: nn.Module,
+        config: Qwen2Config,
+        cache_manager: CacheManager | None,
+        device: str = "cuda"
+    ):
+        self.cache_manager = cache_manager
         self.model = model
         self.device = device
 
-        self.model.set_cache_manager(cache_manager)
+        if self.cache_manager is not None:
+            self.model.set_cache_manager(cache_manager)
 
         self.pad_token_id = config.eos_token_id
 
@@ -22,7 +30,7 @@ class ModelRunner:
         return attention_mask[:, None, None, :, :] # unsqueeze attention head and query group dimensions
 
     @staticmethod
-    def get_batch_token_info(requests: list[SchedulerRequest]) \
+    def get_batch_token_info(requests: list[SchedulerRequest], use_cache: bool = True) \
     -> tuple[list[list[int]], list[int], list[int], int, int]:
         batch_token_ids = []
         token_idxs = []
@@ -31,7 +39,7 @@ class ModelRunner:
         max_seq_len = 0
         
         for request in requests:
-            token_ids = ModelRunner.get_token_ids(request)
+            token_ids = ModelRunner.get_token_ids(request, use_cache)
             token_idx = request.num_cached_tokens
             num_tokens = len(token_ids)
 
@@ -76,13 +84,15 @@ class ModelRunner:
         return torch.tensor(positions, dtype=torch.float, device=device)
 
     @staticmethod
-    def get_token_ids(request: SchedulerRequest) -> list[int]:
+    def get_token_ids(request: SchedulerRequest, use_cache: bool = True) -> list[int]:
         prompt_token_ids = request.request.prompt_token_ids
         generated_token_ids = request.generated_token_ids
 
         token_ids = prompt_token_ids
 
-        if len(generated_token_ids) > 0: # decode
+        if not use_cache:
+            token_ids = prompt_token_ids + generated_token_ids
+        elif request.num_cached_tokens > 0: # cached decode
             token_ids = [generated_token_ids[-1]]
 
         return token_ids
@@ -99,17 +109,26 @@ class ModelRunner:
 
     @torch.inference_mode()
     def run(self, requests: list[SchedulerRequest]) -> torch.Tensor:
+        use_cache = self.cache_manager is not None
+
         (batch_token_ids,
          token_idxs,
          num_tokens_to_compute,
          max_tokens_to_compute,
-         max_seq_len) = ModelRunner.get_batch_token_info(requests)
+         max_seq_len) = ModelRunner.get_batch_token_info(requests, use_cache)
 
-        batch = ModelRunner.pad_batch(batch_token_ids, max_tokens_to_compute)
+        batch = ModelRunner.pad_batch(batch_token_ids, max_tokens_to_compute, device=self.device)
 
-        positions = ModelRunner.get_positions(token_idxs, num_tokens_to_compute, max_tokens_to_compute)
-        attention_mask = ModelRunner.get_attention_mask(positions, max_seq_len)
-        cache_metadata = ModelRunner.get_cache_metadata(requests, token_idxs, num_tokens_to_compute, max_seq_len)
+        positions = ModelRunner.get_positions(
+            token_idxs, num_tokens_to_compute, max_tokens_to_compute, device=self.device
+        )
+        attention_mask = ModelRunner.get_attention_mask(positions, max_seq_len, device=self.device)
+
+        cache_metadata = None
+        if use_cache:
+            cache_metadata = ModelRunner.get_cache_metadata(
+                requests, token_idxs, num_tokens_to_compute, max_seq_len, device=self.device
+            )
 
         all_logits = self.model(batch, positions, attention_mask, cache_metadata)
 

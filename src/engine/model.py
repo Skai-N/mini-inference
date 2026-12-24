@@ -23,7 +23,7 @@ class Qwen2ForCausalLM(nn.Module):
         input_ids: torch.Tensor,
         positions: torch.Tensor,
         attention_mask: torch.Tensor,
-        cache_metadata: CacheMetadata,
+        cache_metadata: CacheMetadata | None = None,
         logits_to_keep: int = 0
     ) -> torch.Tensor:
         hidden_states = self.model(input_ids, positions, attention_mask, cache_metadata)
@@ -56,7 +56,7 @@ class Qwen2Model(nn.Module):
         input_ids: torch.Tensor,
         positions: torch.Tensor,
         attention_mask: torch.Tensor,
-        cache_metadata: CacheMetadata
+        cache_metadata: CacheMetadata | None = None
     ) -> torch.Tensor:
         hidden_states = self.embed_tokens(input_ids)
 
@@ -90,7 +90,7 @@ class Qwen2DecoderLayer(nn.Module):
         x: torch.Tensor,
         position_embeddings: torch.Tensor,
         attention_mask: torch.Tensor,
-        cache_metadata: CacheMetadata
+        cache_metadata: CacheMetadata | None = None
     ) -> torch.Tensor:
         x = self.self_attn(self.input_layernorm(x), position_embeddings, attention_mask, cache_metadata) + x
         x = self.mlp(self.post_attention_layernorm(x)) + x

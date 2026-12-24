@@ -8,13 +8,14 @@ from engine.engine import InferenceEngine
 async def main():
     engine = InferenceEngine(
                 model_id="Qwen/Qwen2.5-0.5B",
+                enable_kv_cache=False,
                 enable_eos_termination=False,
                 enable_metrics=True)
     
     benchmarker = Benchmarker(engine)
 
     config = BenchmarkConfig(
-            benchmark_name="continuous_kv_cache",
+            benchmark_name="uncached",
             workload_type=WorkloadType.SHORT,
             max_new_tokens=100,
             workload_size=10,

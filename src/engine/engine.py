@@ -17,9 +17,11 @@ class InferenceEngine:
             self,
             model_id: str,
             device: str = "cuda",
+            enable_kv_cache: bool = True,
             enable_eos_termination: bool = True,
             enable_metrics: bool = False):
         self.device = device
+        self.enable_kv_cache = enable_kv_cache
         self.enable_metrics = enable_metrics
         self.enable_eos_termination = enable_eos_termination
         
@@ -29,7 +31,10 @@ class InferenceEngine:
         max_batch_size = 2
         max_cached_tokens = 200
 
-        self.cache_manager = CacheManager(self.config, max_batch_size, max_cached_tokens, self.device)
+        self.cache_manager = None
+
+        if self.enable_kv_cache:
+            self.cache_manager = CacheManager(self.config, max_batch_size, max_cached_tokens, self.device)
 
         self.scheduler = Scheduler(self.config, max_batch_size, self.cache_manager, self.enable_eos_termination)
         self.incoming_request_queue = Queue()
