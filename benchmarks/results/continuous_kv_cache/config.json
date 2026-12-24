@@ -1,0 +1,10 @@
+{
+  "benchmark_name": "continuous_kv_cache",
+  "workload_type": "short",
+  "max_new_tokens": 100,
+  "workload_size": 10,
+  "plot_itl": true,
+  "plot_tpot": true,
+  "plot_ttft": true,
+  "save_raw_results": false
+}

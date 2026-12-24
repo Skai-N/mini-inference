@@ -14,7 +14,7 @@ async def main():
     benchmarker = Benchmarker(engine)
 
     config = BenchmarkConfig(
-            benchmark_name="baseline",
+            benchmark_name="continuous_kv_cache",
             workload_type=WorkloadType.SHORT,
             max_new_tokens=100,
             workload_size=10,
